@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "680393103291",
+    "project_id": "ecosearch-e266d",
+    "storage_bucket": "ecosearch-e266d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:680393103291:android:7681ac41d4886252fb169e",
+        "android_client_info": {
+          "package_name": "com.example.eco_search"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "680393103291-n461krkqe4fhtpg8st9dpjmhm19nhh8j.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.eco_search",
+            "certificate_hash": "a036ee2e47532753d3ac220b70404ca59d568d30"
+          }
+        },
+        {
+          "client_id": "680393103291-t03fp4s4raotl887rmt2rcbdgl9tto8d.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDDutbiRxLtxPdiFh8zyQTODuUBH5GWo2U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "680393103291-t03fp4s4raotl887rmt2rcbdgl9tto8d.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "680393103291-ffe74k3usot6glco2nv7ifq77ef5e1ib.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.ecoSearch"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
