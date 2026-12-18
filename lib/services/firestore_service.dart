@@ -16,8 +16,6 @@ class FirestoreService {
     return _firestore.collection('users').doc(uid).collection('history');
   }
 
-  // -------------------- Favorites CRUD --------------------
-
   Stream<List<Product>> watchFavorites(String uid) {
     return _favoritesRef(uid)
         .orderBy('savedAt', descending: true)
