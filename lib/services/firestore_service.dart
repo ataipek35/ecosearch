@@ -52,8 +52,6 @@ class FirestoreService {
     await _favoritesRef(uid).doc(productId).delete();
   }
 
-  // -------------------- History CRUD --------------------
-
   Stream<List<HistoryEntry>> watchHistory(String uid) {
     return _historyRef(uid)
         .orderBy('createdAt', descending: true)
