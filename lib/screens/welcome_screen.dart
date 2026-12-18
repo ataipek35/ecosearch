@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/app_routes.dart';
 import '../core/app_spacing.dart';
 import '../core/app_text_styles.dart';
+import '../providers/auth_provider.dart';
 import '../widgets/custom_buttons.dart';
 import '../widgets/info_banner.dart';
 import '../widgets/screen_body.dart';
@@ -11,9 +13,36 @@ import '../widgets/screen_body.dart';
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
+  Future<void> _signInWithGoogle(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.signInWithGoogle();
+    if (!context.mounted) return;
+
+    if (ok) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Signed in with Google.')),
+        );
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        AppRoutes.home,
+        (route) => false,
+      );
+    } else if (auth.errorMessage != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(auth.errorMessage!)),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final auth = context.watch<AuthProvider>();
+
     return Scaffold(
       body: ScreenBody(
         children: [
@@ -29,74 +58,61 @@ class WelcomeScreen extends StatelessWidget {
           const InfoBanner(
             icon: Icons.search,
             title: 'Discover. Compare. Choose.',
-            text: 'No account is needed to search products, save favorites '
-                'or view your local activity.',
+            text: 'Sign in with Google or your EcoSearch account to search '
+                'products, sync saved alternatives, and track your history.',
           ),
           const SizedBox(height: AppSpacing.lg),
           const Text('Welcome to EcoSearch', style: AppTextStyles.title),
           const SizedBox(height: AppSpacing.md),
-          OutlinedPillButton(
-            label: 'Sign in with Google',
-            leading: const Text(
-              'G',
-              style: TextStyle(
-                fontFamily: AppTextStyles.fontFamily,
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-                color: AppColors.googleBlue,
-                height: 1,
+          if (auth.isLoading)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+                child: CircularProgressIndicator(),
               ),
+            )
+          else ...[
+            OutlinedPillButton(
+              label: 'Sign in with Google',
+              leading: const Text(
+                'G',
+                style: TextStyle(
+                  fontFamily: AppTextStyles.fontFamily,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.googleBlue,
+                  height: 1,
+                ),
+              ),
+              onPressed: () => _signInWithGoogle(context),
             ),
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Google sign-in will be added in a later step.'),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: AppSpacing.sm + 4),
-          PrimaryButton(
-            label: 'Login with email',
-            icon: Icons.mail_outline,
-            onPressed: () => Navigator.pushNamed(context, AppRoutes.login),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Row(
-            children: [
-              const Expanded(child: Divider()),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Text(
-                  'or',
-                  style: AppTextStyles.caption.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const Expanded(child: Divider()),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          TonalButton(
-            label: 'Continue without signing in',
-            onPressed: () =>
-                Navigator.pushReplacementNamed(context, AppRoutes.home),
-          ),
+            const SizedBox(height: AppSpacing.sm + 4),
+            PrimaryButton(
+              label: 'Login with email',
+              icon: Icons.mail_outline,
+              onPressed: () => Navigator.pushNamed(context, AppRoutes.login),
+            ),
+            const SizedBox(height: AppSpacing.sm + 4),
+            TonalButton(
+              label: 'Create an account',
+              icon: Icons.person_add_alt_1_outlined,
+              onPressed: () => Navigator.pushNamed(context, AppRoutes.signup),
+            ),
+          ],
           const SizedBox(height: AppSpacing.xl),
           Wrap(
             alignment: WrapAlignment.center,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                'New to EcoSearch?',
+                'Already have an account?',
                 style: AppTextStyles.body.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
               ),
               LinkText(
-                label: 'Create account',
-                onPressed: () => Navigator.pushNamed(context, AppRoutes.signup),
+                label: 'Sign in',
+                onPressed: () => Navigator.pushNamed(context, AppRoutes.login),
               ),
             ],
           ),
