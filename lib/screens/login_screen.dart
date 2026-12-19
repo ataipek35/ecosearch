@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../core/app_routes.dart';
 import '../core/app_spacing.dart';
 import '../core/app_text_styles.dart';
+import '../providers/auth_provider.dart';
 import '../utils/validation_utils.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/custom_buttons.dart';
@@ -27,19 +29,42 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _submit() {
-    if (_formKey.currentState!.validate()) {
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    final auth = context.read<AuthProvider>();
+    final success = await auth.signIn(
+      email: _emailController.text.trim(),
+      password: _passwordController.text,
+    );
+
+    if (!mounted) return;
+
+    if (success) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Signed in successfully.')),
+        );
       Navigator.pushNamedAndRemoveUntil(
         context,
         AppRoutes.home,
         (route) => false,
       );
+    } else if (auth.errorMessage != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(auth.errorMessage!)),
+        );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final auth = context.watch<AuthProvider>();
+
     return Scaffold(
       appBar: AppBar(title: const Text('Login')),
       body: ScreenBody(
@@ -51,6 +76,22 @@ class _LoginScreenState extends State<LoginScreen> {
             style: AppTextStyles.body.copyWith(color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: AppSpacing.lg),
+          if (auth.errorMessage != null) ...[
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: scheme.errorContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                auth.errorMessage!,
+                style: AppTextStyles.body.copyWith(
+                  color: scheme.onErrorContainer,
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
           Form(
             key: _formKey,
             child: Column(
@@ -84,12 +125,22 @@ class _LoginScreenState extends State<LoginScreen> {
             alignment: Alignment.centerRight,
             child: LinkText(
               label: 'Forgot password?',
-              onPressed: () =>
-                  Navigator.pushNamed(context, AppRoutes.forgotPassword),
+              onPressed: () {
+                auth.clearError();
+                Navigator.pushNamed(context, AppRoutes.forgotPassword);
+              },
             ),
           ),
           const SizedBox(height: AppSpacing.md),
-          PrimaryButton(label: 'Sign in', onPressed: _submit),
+          if (auth.isLoading)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          else
+            PrimaryButton(label: 'Sign in', onPressed: _submit),
           const SizedBox(height: AppSpacing.md),
           Wrap(
             alignment: WrapAlignment.center,
@@ -103,19 +154,12 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               LinkText(
                 label: 'Create account',
-                onPressed: () =>
-                    Navigator.pushReplacementNamed(context, AppRoutes.signup),
+                onPressed: () {
+                  auth.clearError();
+                  Navigator.pushReplacementNamed(context, AppRoutes.signup);
+                },
               ),
             ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          TonalButton(
-            label: 'Continue without signing in',
-            onPressed: () => Navigator.pushNamedAndRemoveUntil(
-              context,
-              AppRoutes.home,
-              (route) => false,
-            ),
           ),
         ],
       ),
