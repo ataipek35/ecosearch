@@ -27,7 +27,14 @@ class ProductResultCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              IconBadge(icon: product.icon),
+              if (product.imageUrl != null || product.imageAsset != null)
+                ProductImage(
+                  asset: product.imageAsset,
+                  imageUrl: product.imageUrl,
+                  size: 52,
+                )
+              else
+                IconBadge(icon: product.icon),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
@@ -50,6 +57,10 @@ class ProductResultCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (product.score != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                ScoreChip(score: product.score!),
+              ],
             ],
           ),
           const SizedBox(height: AppSpacing.md),
@@ -92,7 +103,12 @@ class AlternativeCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ProductImage(asset: product.imageAsset, size: 64, height: 84),
+              ProductImage(
+                asset: product.imageAsset,
+                imageUrl: product.imageUrl,
+                size: 64,
+                height: 84,
+              ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Padding(
@@ -155,38 +171,40 @@ class AlternativeCard extends StatelessWidget {
               ),
             ],
           ),
-          const Divider(height: AppSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(Icons.trending_down, size: 18, color: scheme.primary),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Potential: ${product.potential}',
-                      style: AppTextStyles.caption.copyWith(
-                        color: scheme.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      'Per 500 mL · Example midpoint savings',
-                      style: AppTextStyles.caption.copyWith(
-                        fontSize: 11,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+          if (product.potential.isNotEmpty) ...[
+            const Divider(height: AppSpacing.md),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(Icons.trending_down, size: 18, color: scheme.primary),
                 ),
-              ),
-            ],
-          ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Potential: ${product.potential}',
+                        style: AppTextStyles.caption.copyWith(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        'Estimated midpoint savings',
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 11,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -195,12 +213,14 @@ class AlternativeCard extends StatelessWidget {
 
 class ProductImage extends StatelessWidget {
   final String? asset;
+  final String? imageUrl;
   final double size;
   final double? height;
 
   const ProductImage({
     super.key,
-    required this.asset,
+    this.asset,
+    this.imageUrl,
     this.size = 64,
     this.height,
   });
@@ -208,17 +228,47 @@ class ProductImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final placeholder = ColoredBox(
+      color: scheme.secondaryContainer,
+      child: Icon(Icons.image_outlined, color: scheme.primary),
+    );
+
+    Widget child;
+    if (imageUrl != null && imageUrl!.isNotEmpty) {
+      child = Image.network(
+        imageUrl!,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => placeholder,
+        loadingBuilder: (context, img, progress) {
+          if (progress == null) return img;
+          return ColoredBox(
+            color: scheme.secondaryContainer,
+            child: const Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
+        },
+      );
+    } else if (asset != null && asset!.isNotEmpty) {
+      child = Image.asset(
+        asset!,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => placeholder,
+      );
+    } else {
+      child = placeholder;
+    }
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
         width: size,
         height: height ?? size,
-        child: asset == null
-            ? ColoredBox(
-                color: scheme.secondaryContainer,
-                child: Icon(Icons.image_outlined, color: scheme.primary),
-              )
-            : Image.asset(asset!, fit: BoxFit.cover),
+        child: child,
       ),
     );
   }
