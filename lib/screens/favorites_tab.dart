@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
 import '../core/app_routes.dart';
 import '../core/app_spacing.dart';
 import '../core/app_text_styles.dart';
-import '../data/app_state.dart';
 import '../models/product.dart';
+import '../providers/favorites_provider.dart';
+import '../widgets/custom_buttons.dart';
 import '../widgets/eco_card.dart';
 import '../widgets/product_widgets.dart';
 import '../widgets/score_chip.dart';
@@ -12,17 +15,64 @@ import '../widgets/tab_header.dart';
 class FavoritesTab extends StatelessWidget {
   const FavoritesTab({super.key});
 
-  void _remove(BuildContext context, Product product) {
-    AppState.removeFavorite(product);
+  Future<void> _remove(BuildContext context, Product product) async {
+    final provider = context.read<FavoritesProvider>();
+    final ok = await provider.removeFavorite(product.id);
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('${product.name} removed'),
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () => AppState.addFavorite(product),
+          content: Text(
+            ok ? '${product.name} removed' : 'Could not remove ${product.name}',
           ),
+          action: ok
+              ? SnackBarAction(
+                  label: 'Undo',
+                  onPressed: () => provider.addFavorite(product),
+                )
+              : null,
+        ),
+      );
+  }
+
+  Future<void> _editNote(BuildContext context, Product product) async {
+    final controller = TextEditingController(text: product.note);
+    final savedNote = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Personal note'),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            hintText: 'e.g. Available at local market, good refill price',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+
+    if (savedNote == null || !context.mounted) return;
+    final ok = await context
+        .read<FavoritesProvider>()
+        .updateFavoriteNote(product.id, savedNote);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(ok ? 'Note updated.' : 'Could not update note.'),
         ),
       );
   }
@@ -34,10 +84,12 @@ class FavoritesTab extends StatelessWidget {
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: AppSpacing.maxContentWidth),
-          child: ValueListenableBuilder<List<Product>>(
-            valueListenable: AppState.favorites,
-            builder: (context, favorites, _) {
+          constraints:
+              const BoxConstraints(maxWidth: AppSpacing.maxContentWidth),
+          child: Consumer<FavoritesProvider>(
+            builder: (context, provider, _) {
+              final favorites = provider.favorites;
+
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -77,42 +129,7 @@ class FavoritesTab extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.md),
                   Expanded(
-                    child: favorites.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(AppSpacing.lg),
-                              child: Text(
-                                'No saved alternatives yet.\n'
-                                'Save one from a scorecard.',
-                                textAlign: TextAlign.center,
-                                style: AppTextStyles.body.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          )
-                        : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(
-                              AppSpacing.screenPadding,
-                              0,
-                              AppSpacing.screenPadding,
-                              AppSpacing.md,
-                            ),
-                            itemCount: favorites.length,
-                            itemBuilder: (context, index) {
-                              final product = favorites[index];
-                              return Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: AppSpacing.md,
-                                ),
-                                child: FavoriteCard(
-                                  key: ValueKey(product.id),
-                                  product: product,
-                                  onRemove: () => _remove(context, product),
-                                ),
-                              );
-                            },
-                          ),
+                    child: _buildBody(context, provider, favorites, scheme),
                   ),
                 ],
               );
@@ -122,13 +139,87 @@ class FavoritesTab extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildBody(
+    BuildContext context,
+    FavoritesProvider provider,
+    List<Product> favorites,
+    ColorScheme scheme,
+  ) {
+    if (provider.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (provider.error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                provider.error!,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.body.copyWith(color: scheme.error),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TonalButton(label: 'Retry', onPressed: provider.retry),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (favorites.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Text(
+            'No saved alternatives yet.\nSave one from a scorecard.',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.body.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.screenPadding,
+        0,
+        AppSpacing.screenPadding,
+        AppSpacing.md,
+      ),
+      itemCount: favorites.length,
+      itemBuilder: (context, index) {
+        final product = favorites[index];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+          child: FavoriteCard(
+            key: ValueKey(product.id),
+            product: product,
+            onRemove: () => _remove(context, product),
+            onEditNote: () => _editNote(context, product),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class FavoriteCard extends StatelessWidget {
   final Product product;
   final VoidCallback onRemove;
+  final VoidCallback onEditNote;
 
-  const FavoriteCard({super.key, required this.product, required this.onRemove});
+  const FavoriteCard({
+    super.key,
+    required this.product,
+    required this.onRemove,
+    required this.onEditNote,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -145,7 +236,12 @@ class FavoriteCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ProductImage(asset: product.imageAsset, size: 70, height: 92),
+              ProductImage(
+                asset: product.imageAsset,
+                imageUrl: product.imageUrl,
+                size: 70,
+                height: 92,
+              ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Padding(
@@ -173,6 +269,11 @@ class FavoriteCard extends StatelessWidget {
                 ),
               ),
               IconButton(
+                tooltip: 'Edit note',
+                icon: Icon(Icons.edit_outlined, color: scheme.onSurfaceVariant),
+                onPressed: onEditNote,
+              ),
+              IconButton(
                 tooltip: 'Remove from favorites',
                 icon: Icon(Icons.favorite, color: scheme.primary),
                 onPressed: onRemove,
@@ -196,6 +297,26 @@ class FavoriteCard extends StatelessWidget {
               ),
             ],
           ),
+          if (product.note.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm + 4,
+                vertical: AppSpacing.xs + 2,
+              ),
+              decoration: BoxDecoration(
+                color: scheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                'Note: ${product.note}',
+                style: AppTextStyles.caption.copyWith(
+                  color: scheme.onSecondaryContainer,
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

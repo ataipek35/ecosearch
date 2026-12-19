@@ -1,42 +1,50 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
 import '../core/app_spacing.dart';
 import '../core/app_text_styles.dart';
-import '../data/app_state.dart';
+import '../providers/history_provider.dart';
+import '../providers/settings_provider.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/custom_buttons.dart';
 import '../widgets/eco_card.dart';
 import '../widgets/info_banner.dart';
 import '../widgets/screen_body.dart';
 
-class SettingsScreen extends StatefulWidget {
+class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
-  @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
-}
-
-class _SettingsScreenState extends State<SettingsScreen> {
-  String _language = 'English';
-  bool _offlineCache = true;
-
-  Future<void> _confirmClear(String title, String message) async {
+  Future<void> _confirmClearHistory(BuildContext context) async {
     final confirmed = await showConfirmDialog(
       context,
-      title: title,
-      message: message,
+      title: 'Clear search history',
+      message: 'Your search history will be removed. Favorites are kept.',
       confirmLabel: 'Clear',
       cancelLabel: 'Cancel',
     );
-    if (confirmed && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$title done (placeholder).')),
+    if (!confirmed || !context.mounted) return;
+
+    final ok = await context.read<HistoryProvider>().clearAll();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Search history cleared.'
+                : 'Could not clear search history. Please try again.',
+          ),
+        ),
       );
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final settings = context.watch<SettingsProvider>();
+    final mode = settings.themeMode;
+    final language = settings.language;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ScreenBody(
@@ -47,106 +55,72 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               _LanguageOption(
                 label: 'English',
-                selected: _language == 'English',
-                onTap: () => setState(() => _language = 'English'),
+                selected: language == 'English',
+                onTap: () {
+                  settings.setLanguage('English');
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      const SnackBar(content: Text('Language saved: English')),
+                    );
+                },
               ),
               _LanguageOption(
                 label: 'Türkçe / Turkish',
-                selected: _language == 'Türkçe',
-                onTap: () => setState(() => _language = 'Türkçe'),
+                selected: language == 'Türkçe',
+                onTap: () {
+                  settings.setLanguage('Türkçe');
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      const SnackBar(content: Text('Language saved: Türkçe')),
+                    );
+                },
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.lg),
           const Text('Appearance', style: AppTextStyles.title),
           const SizedBox(height: AppSpacing.sm + 4),
-          ValueListenableBuilder<ThemeMode>(
-            valueListenable: AppState.themeMode,
-            builder: (context, mode, _) {
-              return Row(
-                children: [
-                  Expanded(
-                    child: _ThemeOption(
-                      icon: Icons.light_mode_outlined,
-                      label: 'Light',
-                      selected: mode == ThemeMode.light,
-                      onTap: () => AppState.themeMode.value = ThemeMode.light,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: _ThemeOption(
-                      icon: Icons.dark_mode_outlined,
-                      label: 'Dark',
-                      selected: mode == ThemeMode.dark,
-                      onTap: () => AppState.themeMode.value = ThemeMode.dark,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: _ThemeOption(
-                      icon: Icons.phone_android_outlined,
-                      label: 'System',
-                      selected: mode == ThemeMode.system,
-                      onTap: () => AppState.themeMode.value = ThemeMode.system,
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          const Text('Data & offline access', style: AppTextStyles.title),
-          const SizedBox(height: AppSpacing.sm),
-          _GroupCard(
+          Row(
             children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                secondary: Icon(Icons.download_outlined, color: scheme.primary),
-                title: const Text(
-                  'Keep an offline cache',
-                  style: AppTextStyles.cardTitle,
+              Expanded(
+                child: _ThemeOption(
+                  icon: Icons.light_mode_outlined,
+                  label: 'Light',
+                  selected: mode == ThemeMode.light,
+                  onTap: () => settings.setThemeMode(ThemeMode.light),
                 ),
-                subtitle: Text(
-                  'Open saved results without a connection.',
-                  style: AppTextStyles.caption.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                value: _offlineCache,
-                onChanged: (value) => setState(() => _offlineCache = value),
               ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.storage_outlined, color: scheme.primary),
-                title: const Text('Offline cache', style: AppTextStyles.cardTitle),
-                trailing: Text(
-                  '2.4 MB',
-                  style: AppTextStyles.caption.copyWith(
-                    color: scheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _ThemeOption(
+                  icon: Icons.dark_mode_outlined,
+                  label: 'Dark',
+                  selected: mode == ThemeMode.dark,
+                  onTap: () => settings.setThemeMode(ThemeMode.dark),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: _ThemeOption(
+                  icon: Icons.phone_android_outlined,
+                  label: 'System',
+                  selected: mode == ThemeMode.system,
+                  onTap: () => settings.setThemeMode(ThemeMode.system),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            'New searches and AI explanations need an internet connection. '
-            'Cached results can be viewed offline and may be outdated.',
-            style: AppTextStyles.caption.copyWith(
-              fontSize: 11,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
           const SizedBox(height: AppSpacing.lg),
-          const Text('Privacy & local data', style: AppTextStyles.title),
+          const Text('Privacy & account data', style: AppTextStyles.title),
           const SizedBox(height: AppSpacing.sm),
           const InfoBanner(
             muted: true,
             icon: Icons.shield_outlined,
-            text: 'No photos are collected or stored. Favorites, history, '
-                'cached results and language/theme settings stay on this device.',
+            text: 'No photos are collected or stored. Theme and language '
+                'preferences are saved locally with Shared Preferences; '
+                'favorites and history are linked to your Firebase account.',
           ),
           const SizedBox(height: AppSpacing.sm + 4),
           _GroupCard(
@@ -154,20 +128,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _ClearRow(
                 icon: Icons.history,
                 title: 'Clear search history',
-                subtitle: 'Remove searches. Keep favorites.',
-                onClear: () => _confirmClear(
-                  'Clear search history',
-                  'Your searches will be removed. Favorites are kept.',
-                ),
-              ),
-              _ClearRow(
-                icon: Icons.delete_outline,
-                title: 'Clear offline cache',
-                subtitle: 'Remove cached results.',
-                onClear: () => _confirmClear(
-                  'Clear offline cache',
-                  'Cached results will be removed from this device.',
-                ),
+                subtitle: 'Remove all searches from your account. Keep favorites.',
+                onClear: () => _confirmClearHistory(context),
               ),
             ],
           ),

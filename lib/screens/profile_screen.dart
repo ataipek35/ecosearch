@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
 import '../core/app_routes.dart';
 import '../core/app_spacing.dart';
 import '../core/app_text_styles.dart';
+import '../providers/auth_provider.dart';
 import '../widgets/custom_buttons.dart';
 import '../widgets/eco_card.dart';
 import '../widgets/icon_badge.dart';
 import '../widgets/screen_body.dart';
+import 'auth_gate.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -19,9 +23,26 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _signOut(BuildContext context) async {
+    await context.read<AuthProvider>().signOut();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(content: Text('Signed out successfully.')),
+      );
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const AuthGate()),
+      (route) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final auth = context.watch<AuthProvider>();
+    final user = auth.currentUser;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: ScreenBody(
@@ -38,7 +59,7 @@ class ProfileScreen extends StatelessWidget {
                   radius: 28,
                   backgroundColor: scheme.surfaceContainerHighest,
                   child: Text(
-                    'DB',
+                    user?.initials ?? 'U',
                     style: AppTextStyles.title.copyWith(color: scheme.primary),
                   ),
                 ),
@@ -47,16 +68,19 @@ class ProfileScreen extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Dan Brown', style: AppTextStyles.title),
                       Text(
-                        'dan.brown@example.com',
+                        user?.displayName ?? 'EcoSearch User',
+                        style: AppTextStyles.title,
+                      ),
+                      Text(
+                        user?.email ?? 'Not signed in',
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.caption.copyWith(
                           color: scheme.onSurfaceVariant,
                         ),
                       ),
                       Text(
-                        'Signed in',
+                        auth.isSignedIn ? 'Signed in' : 'Signed out',
                         style: AppTextStyles.caption.copyWith(
                           color: scheme.primary,
                           fontWeight: FontWeight.w600,
@@ -103,44 +127,7 @@ class ProfileScreen extends StatelessWidget {
           OutlinedPillButton(
             label: 'Sign out',
             icon: Icons.logout,
-            onPressed: () => Navigator.pushNamedAndRemoveUntil(
-              context,
-              AppRoutes.welcome,
-              (route) => false,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Browsing as a guest?',
-                        style: AppTextStyles.cardTitle,
-                      ),
-                      Text(
-                        'Your local tools are always available.',
-                        style: AppTextStyles.caption.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                LinkText(
-                  label: 'Sign in',
-                  onPressed: () => Navigator.pushNamed(context, AppRoutes.login),
-                ),
-              ],
-            ),
+            onPressed: () => _signOut(context),
           ),
         ],
       ),
