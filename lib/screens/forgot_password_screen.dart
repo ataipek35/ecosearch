@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../core/app_routes.dart';
 import '../core/app_spacing.dart';
 import '../core/app_text_styles.dart';
+import '../providers/auth_provider.dart';
 import '../utils/validation_utils.dart';
 import '../widgets/app_text_field.dart';
 import '../widgets/custom_buttons.dart';
@@ -25,19 +26,41 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  void _sendCode() {
-    if (_formKey.currentState!.validate()) {
-      Navigator.pushNamed(
-        context,
-        AppRoutes.verifyResetCode,
-        arguments: _emailController.text.trim(),
-      );
+  Future<void> _sendResetEmail() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    final auth = context.read<AuthProvider>();
+    final success = await auth.sendPasswordResetEmail(
+      _emailController.text.trim(),
+    );
+
+    if (!mounted) return;
+
+    if (success) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              'Password reset email sent to ${_emailController.text.trim()}.',
+            ),
+          ),
+        );
+      Navigator.pop(context);
+    } else if (auth.errorMessage != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(auth.errorMessage!)),
+        );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final auth = context.watch<AuthProvider>();
+
     return Scaffold(
       appBar: AppBar(title: const Text('Reset password')),
       body: ScreenBody(
@@ -45,7 +68,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           const Text('Forgot your password?', style: AppTextStyles.headline),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            "Enter your email address and we'll help you create a new password.",
+            "Enter your email address and we'll send you a Firebase password reset link.",
             style: AppTextStyles.body.copyWith(color: scheme.onSurfaceVariant),
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -60,13 +83,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               validator: ValidationUtils.validateEmail,
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            "If an account exists for this email, we'll send a 6-digit reset code.",
-            style: AppTextStyles.body.copyWith(color: scheme.onSurfaceVariant),
-          ),
           const SizedBox(height: AppSpacing.lg),
-          PrimaryButton(label: 'Send reset code', onPressed: _sendCode),
+          if (auth.isLoading)
+            const Center(child: CircularProgressIndicator())
+          else
+            PrimaryButton(
+              label: 'Send reset email',
+              onPressed: _sendResetEmail,
+            ),
           const SizedBox(height: AppSpacing.sm),
           Center(
             child: LinkText(
