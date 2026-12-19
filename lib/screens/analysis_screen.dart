@@ -1,12 +1,11 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../core/app_routes.dart';
 import '../core/app_spacing.dart';
 import '../core/app_text_styles.dart';
-import '../data/sample_data.dart';
 import '../models/product.dart';
+import '../providers/product_provider.dart';
 import '../widgets/confirm_dialog.dart';
 import '../widgets/custom_buttons.dart';
 import '../widgets/eco_card.dart';
@@ -14,7 +13,6 @@ import '../widgets/info_banner.dart';
 import '../widgets/product_widgets.dart';
 
 enum _StepState { complete, inProgress, upNext }
-
 
 class AnalysisScreen extends StatefulWidget {
   const AnalysisScreen({super.key});
@@ -27,66 +25,42 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   static const List<String> _titles = [
     'Identify product',
     'Estimate carbon & plastic',
-    'Explain & compare',
+    'Find greener alternatives',
   ];
 
-  static const List<List<List<String>>> _stageText = [
-    [
-      ['Identifying the product.', 'In progress'],
-      ['Estimates use product fields and category averages.', 'Up next'],
-      ['AI uses only retrieved product data.', 'Up next'],
-    ],
-    [
-      ['Liquid soap · 500 mL example', 'Complete'],
-      ['Estimating approximate carbon and plastic ranges.', 'In progress'],
-      ['AI uses only retrieved product data.', 'Up next'],
-    ],
-    [
-      ['Liquid soap · 500 mL example', 'Complete'],
-      ['Estimated the carbon and plastic ranges.', 'Complete'],
-      ['AI uses only retrieved product data.', 'In progress'],
-    ],
-  ];
-
-  static const List<double> _progress = [0.30, 0.70, 0.90];
-
-  Timer? _timer;
+  Product? _product;
+  bool _started = false;
   int _stage = 0;
-  Product _product = SampleData.originalSoap;
-  bool _readArguments = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer.periodic(const Duration(milliseconds: 1600), (timer) {
-      if (!mounted) return;
-      if (_stage < 2) {
-        setState(() => _stage++);
-      } else {
-        timer.cancel();
-        Navigator.pushReplacementNamed(
-          context,
-          AppRoutes.scorecard,
-          arguments: _product,
-        );
-      }
-    });
-  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_readArguments) {
-      _readArguments = true;
+    if (!_started) {
+      _started = true;
       final args = ModalRoute.of(context)?.settings.arguments;
-      if (args is Product) _product = args;
+      if (args is Product) {
+        _product = args;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _runAnalysis());
+      }
     }
   }
 
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
+  Future<void> _runAnalysis() async {
+    final product = _product;
+    if (product == null || !mounted) return;
+
+    setState(() => _stage = 1);
+    final ok = await context.read<ProductProvider>().analyzeProduct(product);
+    if (!mounted) return;
+
+    if (ok) {
+      setState(() => _stage = 2);
+      Navigator.pushReplacementNamed(
+        context,
+        AppRoutes.scorecard,
+        arguments: product,
+      );
+    }
   }
 
   _StepState _stateOf(int step) {
@@ -98,6 +72,37 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final provider = context.watch<ProductProvider>();
+    final product = _product;
+
+    if (product == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Product analysis')),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('No product selected for analysis.'),
+                const SizedBox(height: AppSpacing.md),
+                TonalButton(
+                  label: 'Back to search',
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final progress = _stage == 0
+        ? 0.30
+        : _stage == 1
+            ? 0.70
+            : 1.0;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Product analysis')),
       body: SafeArea(
@@ -116,30 +121,69 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_stage >= 1) _IdentifiedHeader(product: _product),
-                        SizedBox(
-                          height: _stage >= 1 ? AppSpacing.md : AppSpacing.xl,
-                        ),
-                        _ProgressRing(value: _progress[_stage]),
-                        const SizedBox(height: AppSpacing.sm + 4),
-                        Center(
-                          child: Text(
-                            'Building your scorecard',
-                            style: AppTextStyles.caption.copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w600,
+                        _IdentifiedHeader(product: product),
+                        const SizedBox(height: AppSpacing.md),
+                        if (provider.analysisError != null) ...[
+                          EcoCard(
+                            outlined: true,
+                            child: Column(
+                              children: [
+                                Icon(
+                                  Icons.error_outline,
+                                  color: scheme.error,
+                                  size: 36,
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                Text(
+                                  provider.analysisError!,
+                                  textAlign: TextAlign.center,
+                                  style: AppTextStyles.body.copyWith(
+                                    color: scheme.error,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                PrimaryButton(
+                                  label: 'Retry analysis',
+                                  onPressed: _runAnalysis,
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        for (var i = 0; i < _titles.length; i++)
-                          _StepRow(
-                            title: _titles[i],
-                            description: _stageText[_stage][i][0],
-                            statusText: _stageText[_stage][i][1],
-                            state: _stateOf(i),
+                        ] else ...[
+                          _ProgressRing(value: progress),
+                          const SizedBox(height: AppSpacing.sm + 4),
+                          Center(
+                            child: Text(
+                              'Building your scorecard',
+                              style: AppTextStyles.caption.copyWith(
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
-                        const SizedBox(height: AppSpacing.md),
+                          const SizedBox(height: AppSpacing.lg),
+                          _StepRow(
+                            title: _titles[0],
+                            description: '${product.name} · ${product.category}',
+                            statusText: 'Complete',
+                            state: _StepState.complete,
+                          ),
+                          _StepRow(
+                            title: _titles[1],
+                            description:
+                                'Carbon: ${product.carbon} · Plastic: ${product.plastic}',
+                            statusText:
+                                _stage >= 2 ? 'Complete' : 'In progress',
+                            state: _stateOf(1),
+                          ),
+                          _StepRow(
+                            title: _titles[2],
+                            description:
+                                'Querying Open Food Facts for lower-impact alternatives.',
+                            statusText: _stage >= 2 ? 'Complete' : 'In progress',
+                            state: _stateOf(2),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -158,8 +202,8 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                       const InfoBanner(
                         muted: true,
                         icon: Icons.info_outline,
-                        text: 'Example analysis state. Estimates use product '
-                            'fields and category averages.',
+                        text: 'Estimates use retrieved product fields and '
+                            'category averages.',
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       TonalButton(
@@ -190,14 +234,20 @@ class _IdentifiedHeader extends StatelessWidget {
       radius: 20,
       child: Row(
         children: [
-          ProductImage(asset: product.imageAsset, size: 68, height: 85),
+          ProductImage(
+            asset: product.imageAsset,
+            imageUrl: product.imageUrl,
+            size: 68,
+            height: 85,
+          ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: scheme.secondaryContainer,
                     borderRadius: BorderRadius.circular(12),
@@ -229,7 +279,7 @@ class _IdentifiedHeader extends StatelessWidget {
                   style: AppTextStyles.cardTitle.copyWith(fontSize: 16),
                 ),
                 Text(
-                  '${product.packaging} · 500 mL · Example',
+                  '${product.packaging} · ${product.subtitle}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.caption.copyWith(
@@ -240,7 +290,6 @@ class _IdentifiedHeader extends StatelessWidget {
             ),
           ),
         ],
-
       ),
     );
   }

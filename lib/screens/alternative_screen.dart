@@ -1,66 +1,109 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/app_spacing.dart';
 import '../core/app_text_styles.dart';
-import '../data/app_state.dart';
-import '../data/sample_data.dart';
 import '../models/product.dart';
+import '../providers/favorites_provider.dart';
 import '../widgets/custom_buttons.dart';
 import '../widgets/eco_card.dart';
 import '../widgets/info_banner.dart';
+import '../widgets/product_widgets.dart';
 import '../widgets/screen_body.dart';
 
-class AlternativeScreen extends StatefulWidget {
+class AlternativeScreen extends StatelessWidget {
   const AlternativeScreen({super.key});
 
-  @override
-  State<AlternativeScreen> createState() => _AlternativeScreenState();
-}
+  Future<void> _toggleFavorite(BuildContext context, Product product) async {
+    final provider = context.read<FavoritesProvider>();
+    final wasFavorite = provider.isFavorite(product.id);
+    final ok = wasFavorite
+        ? await provider.removeFavorite(product.id)
+        : await provider.addFavorite(product);
 
-class _AlternativeScreenState extends State<AlternativeScreen> {
-
-  Product _product = SampleData.kindred;
-  bool _readArguments = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_readArguments) {
-      _readArguments = true;
-      final args = ModalRoute.of(context)?.settings.arguments;
-      if (args is Product) _product = args;
-    }
-  }
-
-  void _toggleFavorite() {
-    final wasFavorite = AppState.isFavorite(_product);
-    if (wasFavorite) {
-      AppState.removeFavorite(_product);
-    } else {
-      AppState.addFavorite(_product);
-    }
+    if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           content: Text(
-            wasFavorite ? 'Removed from favorites' : 'Saved to favorites',
+            !ok
+                ? 'Could not update favorites. Please try again.'
+                : wasFavorite
+                    ? 'Removed from favorites'
+                    : 'Saved to favorites',
           ),
         ),
       );
-    setState(() {});
+  }
+
+  Future<void> _editNote(BuildContext context, Product product) async {
+    final controller = TextEditingController(text: product.note);
+    final newNote = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Personal note'),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            hintText: 'Add a note for this saved product...',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+
+    if (newNote == null || !context.mounted) return;
+    final ok = await context
+        .read<FavoritesProvider>()
+        .updateFavoriteNote(product.id, newNote);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(ok ? 'Note saved.' : 'Could not save note.'),
+        ),
+      );
   }
 
   @override
   Widget build(BuildContext context) {
+    final args = ModalRoute.of(context)?.settings.arguments;
+    if (args is! Product) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Product details')),
+        body: Center(
+          child: TonalButton(
+            label: 'Go back',
+            onPressed: () => Navigator.pop(context),
+          ),
+        ),
+      );
+    }
+
     final scheme = Theme.of(context).colorScheme;
-    final isFavorite = AppState.isFavorite(_product);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final favProvider = context.watch<FavoritesProvider>();
+    final savedCopy = favProvider.getById(args.id);
+    final product = savedCopy ?? args;
+    final isFavorite = savedCopy != null;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_product.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text(product.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       body: ScreenBody(
         children: [
@@ -82,7 +125,7 @@ class _AlternativeScreenState extends State<AlternativeScreen> {
                           const SizedBox(width: AppSpacing.xs),
                           Flexible(
                             child: Text(
-                              _product.packaging,
+                              product.packaging,
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.caption.copyWith(
                                 color: scheme.primary,
@@ -97,7 +140,7 @@ class _AlternativeScreenState extends State<AlternativeScreen> {
                         crossAxisAlignment: WrapCrossAlignment.end,
                         children: [
                           Text(
-                            '${_product.score ?? '-'}',
+                            '${product.score ?? '-'}',
                             style: TextStyle(
                               fontFamily: AppTextStyles.fontFamily,
                               fontSize: 44,
@@ -121,27 +164,29 @@ class _AlternativeScreenState extends State<AlternativeScreen> {
                   ),
                 ),
                 const SizedBox(width: AppSpacing.md),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: SizedBox(
-                    width: 120,
-                    height: 120,
-                    child: _product.imageAsset == null
-                            ? ColoredBox(
-                            color: scheme.secondaryContainer,
-                            child: Icon(Icons.image_outlined, color: scheme.primary),
-                            ) : Image.asset(_product.imageAsset!, fit: BoxFit.cover),
-                    ),
+                ProductImage(
+                  asset: product.imageAsset,
+                  imageUrl: product.imageUrl,
+                  size: 120,
+                  height: 120,
                 ),
               ],
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
-          Text(_product.name, style: AppTextStyles.headline.copyWith(fontSize: 22)),
+          Text(product.name, style: AppTextStyles.headline.copyWith(fontSize: 22)),
           Text(
-            _product.subtitle,
+            product.subtitle,
             style: AppTextStyles.body.copyWith(color: scheme.onSurfaceVariant),
           ),
+          if (isFavorite && product.note.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            InfoBanner(
+              icon: Icons.sticky_note_2_outlined,
+              title: 'Your note',
+              text: product.note,
+            ),
+          ],
           const SizedBox(height: AppSpacing.lg),
           const Text('Impact values', style: AppTextStyles.title),
           const SizedBox(height: AppSpacing.sm),
@@ -157,18 +202,24 @@ class _AlternativeScreenState extends State<AlternativeScreen> {
             child: Column(
               children: [
                 _ValueRow(
-                  label: 'Approx. / 500 mL',
-                  value: _product.name.split(' ').first,
+                  label: 'Category',
+                  value: product.category,
                 ),
                 _ValueRow(
                   label: 'CO₂e (kg)',
-                  value: _product.carbon.replaceAll(' kg', ''),
+                  value: product.carbon.replaceAll(' kg', ''),
                 ),
                 _ValueRow(
                   label: 'Plastic',
-                  value: _product.plastic,
-                  showDivider: false,
+                  value: product.plastic,
+                  showDivider: product.barcode != null,
                 ),
+                if (product.barcode != null)
+                  _ValueRow(
+                    label: 'Barcode',
+                    value: product.barcode!,
+                    showDivider: false,
+                  ),
               ],
             ),
           ),
@@ -184,14 +235,12 @@ class _AlternativeScreenState extends State<AlternativeScreen> {
                   children: [
                     Icon(Icons.description_outlined, color: scheme.primary),
                     const SizedBox(width: AppSpacing.sm),
-                    Expanded(
+                    const Expanded(
                       child: Text(
-                        'Open Products Facts · Planned source',
+                        'Open Food Facts · Live REST API',
                         style: AppTextStyles.cardTitle,
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Icon(Icons.open_in_new, size: 20, color: scheme.primary),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.sm),
@@ -204,7 +253,7 @@ class _AlternativeScreenState extends State<AlternativeScreen> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    'No certification data',
+                    'Estimated range',
                     style: TextStyle(
                       fontFamily: AppTextStyles.fontFamily,
                       fontSize: 11,
@@ -216,8 +265,9 @@ class _AlternativeScreenState extends State<AlternativeScreen> {
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  'Packaging fields + category averages. AI explanations must '
-                  'stay within retrieved data.',
+                  product.explanation.isNotEmpty
+                      ? product.explanation
+                      : 'Packaging fields + category averages from retrieved product data.',
                   style: AppTextStyles.caption.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -226,18 +276,19 @@ class _AlternativeScreenState extends State<AlternativeScreen> {
             ),
           ),
           const SizedBox(height: AppSpacing.md),
-          const InfoBanner(
-            muted: true,
-            icon: Icons.info_outline,
-            text: 'Example products and approximate ranges. Percentages '
-                'compare midpoints. EU Ecolabel matching is planned for later.',
-          ),
-          const SizedBox(height: AppSpacing.md),
           PrimaryButton(
             label: isFavorite ? 'Saved to favorites' : 'Save to favorites',
             icon: isFavorite ? Icons.favorite : Icons.favorite_border,
-            onPressed: _toggleFavorite,
+            onPressed: () => _toggleFavorite(context, product),
           ),
+          if (isFavorite) ...[
+            const SizedBox(height: AppSpacing.sm),
+            TonalButton(
+              label: product.note.isEmpty ? 'Add personal note' : 'Edit personal note',
+              icon: Icons.edit_outlined,
+              onPressed: () => _editNote(context, product),
+            ),
+          ],
         ],
       ),
     );

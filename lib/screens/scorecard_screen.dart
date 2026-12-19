@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../core/app_routes.dart';
 import '../core/app_spacing.dart';
 import '../core/app_text_styles.dart';
-import '../data/sample_data.dart';
 import '../models/product.dart';
+import '../providers/product_provider.dart';
 import '../widgets/app_bottom_nav.dart';
+import '../widgets/custom_buttons.dart';
 import '../widgets/info_banner.dart';
 import '../widgets/product_widgets.dart';
 import '../widgets/screen_body.dart';
-
 
 class ScorecardScreen extends StatefulWidget {
   const ScorecardScreen({super.key});
@@ -21,7 +22,7 @@ class ScorecardScreen extends StatefulWidget {
 
 class _ScorecardScreenState extends State<ScorecardScreen> {
   static const String _explanationNote =
-      ' AI should explain only retrieved product fields and '
+      ' Explanations use only retrieved product fields and '
       'category-average estimates.';
 
   int _selected = 0;
@@ -37,11 +38,26 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final provider = context.watch<ProductProvider>();
     final args = ModalRoute.of(context)?.settings.arguments;
-    final product = args is Product && args.score != null
-        ? args
-        : SampleData.originalSoap;
-    final alternatives = SampleData.alternatives;
+    final product = args is Product ? args : provider.currentProduct;
+    final alternatives = provider.alternatives;
+
+    if (product == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Scorecard')),
+        body: Center(
+          child: TonalButton(
+            label: 'Back to search',
+            onPressed: () => _openTab(0),
+          ),
+        ),
+      );
+    }
+
+    final safeSelected =
+        alternatives.isEmpty ? 0 : _selected.clamp(0, alternatives.length - 1);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Scorecard')),
@@ -49,28 +65,66 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
         children: [
           _ScoreHeader(product: product),
           const SizedBox(height: AppSpacing.md),
-          InfoBanner(
-            title: 'AI explanation',
-            text: alternatives[_selected].explanation + _explanationNote,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Text(
-            '${alternatives.length} lighter-impact options found',
-            style: AppTextStyles.title,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          for (var i = 0; i < alternatives.length; i++) ...[
-            AlternativeCard(
-              product: alternatives[i],
-              highlighted: i == _selected,
-              onSelect: () => setState(() => _selected = i),
-              onOpen: () => Navigator.pushNamed(
-                context,
-                AppRoutes.alternative,
-                arguments: alternatives[i],
+          if (provider.isAnalyzing) ...[
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          ] else if (provider.analysisError != null) ...[
+            Text(
+              provider.analysisError!,
+              style: AppTextStyles.body.copyWith(color: scheme.error),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            TonalButton(
+              label: 'Retry',
+              onPressed: () => provider.analyzeProduct(product),
+            ),
+          ] else if (alternatives.isEmpty) ...[
+            InfoBanner(
+              title: 'Impact summary',
+              text: product.explanation + _explanationNote,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Text(
+              'No greener alternatives found for this product yet.',
+              style: AppTextStyles.body.copyWith(
+                color: scheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(height: AppSpacing.sm + 4),
+            const SizedBox(height: AppSpacing.md),
+            TonalButton(
+              label: 'View product details & save',
+              onPressed: () => Navigator.pushNamed(
+                context,
+                AppRoutes.alternative,
+                arguments: product,
+              ),
+            ),
+          ] else ...[
+            InfoBanner(
+              title: 'Impact explanation',
+              text: alternatives[safeSelected].explanation + _explanationNote,
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            Text(
+              '${alternatives.length} lighter-impact options found',
+              style: AppTextStyles.title,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            for (var i = 0; i < alternatives.length; i++) ...[
+              AlternativeCard(
+                product: alternatives[i],
+                highlighted: i == safeSelected,
+                onSelect: () => setState(() => _selected = i),
+                onOpen: () => Navigator.pushNamed(
+                  context,
+                  AppRoutes.alternative,
+                  arguments: alternatives[i],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm + 4),
+            ],
           ],
         ],
       ),
@@ -90,6 +144,13 @@ class _ScoreHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const textColor = AppColors.scoreCardText;
+    final score = product.score ?? 50;
+    final verdict = score >= 75
+        ? 'Low estimated impact'
+        : score >= 55
+            ? 'Moderate impact'
+            : 'Room to improve';
+
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
@@ -101,7 +162,12 @@ class _ScoreHeader extends StatelessWidget {
         children: [
           Row(
             children: [
-              ProductImage(asset: product.imageAsset, size: 56, height: 72),
+              ProductImage(
+                asset: product.imageAsset,
+                imageUrl: product.imageUrl,
+                size: 56,
+                height: 72,
+              ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: Column(
@@ -117,7 +183,9 @@ class _ScoreHeader extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${product.packaging} · 500 mL',
+                      '${product.packaging} · ${product.subtitle}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption.copyWith(color: textColor),
                     ),
                   ],
@@ -131,7 +199,7 @@ class _ScoreHeader extends StatelessWidget {
             textBaseline: TextBaseline.alphabetic,
             children: [
               Text(
-                '${product.score}',
+                '$score',
                 style: const TextStyle(
                   fontFamily: AppTextStyles.fontFamily,
                   fontSize: 56,
@@ -146,7 +214,7 @@ class _ScoreHeader extends StatelessWidget {
               const SizedBox(width: AppSpacing.lg),
               Expanded(
                 child: Text(
-                  'Room to improve',
+                  verdict,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.cardTitle.copyWith(color: Colors.white),

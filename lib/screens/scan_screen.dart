@@ -1,17 +1,19 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../core/app_routes.dart';
 import '../core/app_colors.dart';
+import '../core/app_routes.dart';
 import '../core/app_spacing.dart';
 import '../core/app_text_styles.dart';
-import '../data/sample_data.dart';
+import '../models/history_entry.dart';
+import '../providers/history_provider.dart';
+import '../providers/product_provider.dart';
 import '../utils/validation_utils.dart';
 import '../widgets/custom_buttons.dart';
 import '../widgets/info_banner.dart';
 import '../widgets/screen_body.dart';
 
-/// Barcode 1234567890123 finds a product, any other
-/// valid barcode opens the "Product not found" screen.
+/// Looks up any entered barcode via Open Food Facts REST API.
 class ScanScreen extends StatefulWidget {
   const ScanScreen({super.key});
 
@@ -20,8 +22,6 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> {
-  static const String _demoBarcode = '1234567890123';
-
   final _formKey = GlobalKey<FormState>();
   final _barcodeController = TextEditingController();
   bool _flashOn = false;
@@ -32,13 +32,33 @@ class _ScanScreenState extends State<ScanScreen> {
     super.dispose();
   }
 
-  void _search() {
+  Future<void> _search() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_barcodeController.text.trim() == _demoBarcode) {
+
+    final barcode = _barcodeController.text.trim();
+    final productProvider = context.read<ProductProvider>();
+    final historyProvider = context.read<HistoryProvider>();
+
+    final product = await productProvider.lookupBarcode(barcode);
+    if (!mounted) return;
+
+    if (productProvider.barcodeError != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(productProvider.barcodeError!)),
+        );
+      return;
+    }
+
+    if (product != null) {
+      historyProvider.addEntry(
+        HistoryEntry.fromProduct(product, source: 'Barcode'),
+      );
       Navigator.pushNamed(
         context,
         AppRoutes.analysis,
-        arguments: SampleData.originalSoap,
+        arguments: product,
       );
     } else {
       Navigator.pushNamed(context, AppRoutes.notFound);
@@ -48,6 +68,8 @@ class _ScanScreenState extends State<ScanScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isLoading = context.watch<ProductProvider>().isLookingUpBarcode;
+
     return Scaffold(
       body: ScreenBody(
         children: [
@@ -120,7 +142,7 @@ class _ScanScreenState extends State<ScanScreen> {
                           ),
                           SizedBox(width: AppSpacing.xs + 2),
                           Text(
-                            'Illustrative camera preview',
+                            'Barcode lookup',
                             style: TextStyle(
                               color: Colors.white,
                               fontFamily: AppTextStyles.fontFamily,
@@ -159,7 +181,7 @@ class _ScanScreenState extends State<ScanScreen> {
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: const Text(
-                        'Place the barcode inside the frame',
+                        'Enter an EAN/UPC barcode below (e.g. 3017620422003)',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: Colors.white,
@@ -178,8 +200,8 @@ class _ScanScreenState extends State<ScanScreen> {
           const InfoBanner(
             muted: true,
             icon: Icons.shield_outlined,
-            text: 'Camera access is needed to scan barcodes. If access is '
-                'denied, allow it in device settings or search by name.',
+            text: 'Barcodes are queried live against Open Food Facts. '
+                'No camera photos are stored.',
           ),
           const SizedBox(height: AppSpacing.md),
           Form(
@@ -194,7 +216,7 @@ class _ScanScreenState extends State<ScanScreen> {
                     textInputAction: TextInputAction.search,
                     onFieldSubmitted: (_) => _search(),
                     validator: ValidationUtils.validateBarcode,
-                    decoration: InputDecoration(
+                    decoration: const InputDecoration(
                       hintText: 'Enter barcode manually',
                       errorMaxLines: 2,
                     ),
@@ -203,7 +225,14 @@ class _ScanScreenState extends State<ScanScreen> {
                 const SizedBox(width: AppSpacing.sm + 4),
                 SizedBox(
                   width: 100,
-                  child: TonalButton(label: 'Search', onPressed: _search),
+                  child: isLoading
+                      ? const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(10),
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          ),
+                        )
+                      : TonalButton(label: 'Search', onPressed: _search),
                 ),
               ],
             ),
@@ -215,8 +244,8 @@ class _ScanScreenState extends State<ScanScreen> {
               onPressed: () => Navigator.pushNamedAndRemoveUntil(
                 context,
                 AppRoutes.results,
-                    (route) => false,
-              )
+                (route) => false,
+              ),
             ),
           ),
         ],
